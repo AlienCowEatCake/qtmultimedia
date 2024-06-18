@@ -101,7 +101,7 @@ QStringView audioPropertyScopeToString(AudioObjectPropertyScope scope)
 QStringView audioPropertyElementToString(AudioObjectPropertyElement element)
 {
     switch (element) {
-        ENUM_CASE(kAudioObjectPropertyElementMain    );
+        ENUM_CASE(kAudioObjectPropertyElementMaster  );
         ENUM_CASE(kAudioObjectPropertyElementWildcard);
     default:
         Q_UNREACHABLE_RETURN(u"");
@@ -170,7 +170,7 @@ std::optional<AudioDeviceID> QCoreAudioUtils::findAudioDeviceId(
     // Iterate over all the devices connected and find the one matching our ID and return the AudioDeviceID.
     const AudioObjectPropertyAddress audioDevicesPropertyAddress = {
         kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
-        kAudioObjectPropertyElementMain
+        kAudioObjectPropertyElementMaster
     };
     const std::optional<std::vector<AudioDeviceID>> audioDevicesOpt = getAudioPropertyList<AudioDeviceID>(
         kAudioObjectSystemObject,

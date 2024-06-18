@@ -61,7 +61,7 @@ void printUnableToReadWarning(AudioObjectID objectID, const AudioObjectPropertyA
 [[nodiscard]] AudioObjectPropertyAddress makePropertyAddress(
     AudioObjectPropertySelector selector,
     QAudioDevice::Mode mode,
-    AudioObjectPropertyElement element = kAudioObjectPropertyElementMain);
+    AudioObjectPropertyElement element = kAudioObjectPropertyElementMaster);
 
 [[nodiscard]] bool getAudioPropertyRaw(
     AudioObjectID objectID,

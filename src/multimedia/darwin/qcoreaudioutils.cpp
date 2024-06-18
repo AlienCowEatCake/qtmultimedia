@@ -252,7 +252,7 @@ OSStatus DeviceDisconnectMonitor::disconnectCallback(AudioObjectID id, UInt32 nu
 static constexpr AudioObjectPropertyAddress propertyAddressDeviceIsAlive = {
     kAudioDevicePropertyDeviceIsAlive,
     kAudioObjectPropertyScopeGlobal,
-    kAudioObjectPropertyElementMain,
+    kAudioObjectPropertyElementMaster,
 };
 
 bool DeviceDisconnectMonitor::addDisconnectListener(AudioObjectID id)
