@@ -62,12 +62,16 @@ createAvCaptureDeviceDiscoverySession()
 #endif
     ];
 
+#if QT_MACOS_PLATFORM_SDK_EQUAL_OR_ABOVE(140000)
     if (@available(macOS 14, *)) {
         discoveryDevices = [discoveryDevices arrayByAddingObjectsFromArray: @[
             AVCaptureDeviceTypeExternal,
             AVCaptureDeviceTypeContinuityCamera
         ]];
     } else {
+#else
+    if (true) {
+#endif
 #ifdef Q_OS_MACOS
     QT_WARNING_PUSH
         QT_WARNING_DISABLE_DEPRECATED
