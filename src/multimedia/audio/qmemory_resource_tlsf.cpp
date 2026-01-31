@@ -5,7 +5,9 @@
 
 #include <QtCore/qassert.h>
 
+#if __has_include(<memory_resource>)
 #include <memory_resource>
+#endif
 
 #include <tlsf.h>
 
