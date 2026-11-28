@@ -130,8 +130,10 @@ void AVFVideoRendererControl::setVideoMirrored(bool mirrored)
     m_mirrored = mirrored;
 }
 
-void AVFVideoRendererControl::updateVideoFrame()
+void AVFVideoRendererControl::updateVideoFrame(const CVTimeStamp &ts)
 {
+    Q_UNUSED(ts);
+
     if (!m_sink)
         return;
 

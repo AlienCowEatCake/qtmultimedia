@@ -9,53 +9,43 @@
 #include <QtCore/qdebug.h>
 #endif
 
+#include <mutex>
 
-
+#if defined(QT_PLATFORM_UIKIT)
+#import <QuartzCore/CADisplayLink.h>
 #import <Foundation/NSRunLoop.h>
-#if !defined(QT_PLATFORM_UIKIT)
-#import <AppKit/NSScreen.h>
 #endif
 
 QT_USE_NAMESPACE
 
-@interface QT_MANGLE_NAMESPACE (DisplayLinkObserver) : NSObject
+#if defined(QT_PLATFORM_UIKIT)
+
+@implementation DisplayLinkObserver
 {
-    AVFDisplayLink *_Nonnull m_avfDisplayLink;
+    AVFDisplayLink *m_avfDisplayLink;
     CADisplayLink *m_displayLink;
 }
-- (id)initWithAVFDisplayLink:(AVFDisplayLink *_Nonnull)link;
-- (void)setDisplayLink:(CADisplayLink *)displayLink;
-- (void)start;
-- (void)stop;
-- (void)displayLinkNotification:(CADisplayLink *)sender;
-@end
 
-@implementation QT_MANGLE_NAMESPACE (DisplayLinkObserver)
-
-- (id)initWithAVFDisplayLink:(AVFDisplayLink *_Nonnull)link
+- (id)initWithAVFDisplayLink:(AVFDisplayLink *)link
 {
     self = [super init];
-    if (self)
+
+    if (self) {
         m_avfDisplayLink = link;
+        m_displayLink = [[CADisplayLink displayLinkWithTarget:self selector:@selector(displayLinkNotification:)] retain];
+    }
+
     return self;
 }
 
-- (void)dealloc
+- (void) dealloc
 {
-    [self setDisplayLink:nullptr];
-    [super dealloc];
-}
-
-- (void)setDisplayLink:(CADisplayLink *)displayLink
-{
-    if (m_displayLink == displayLink)
-        return;
     if (m_displayLink) {
-        [m_displayLink invalidate];
         [m_displayLink release];
+        m_displayLink = nullptr;
     }
-    if (displayLink)
-        m_displayLink = [displayLink retain];
+
+    [super dealloc];
 }
 
 - (void)start
@@ -71,48 +61,39 @@ QT_USE_NAMESPACE
 - (void)displayLinkNotification:(CADisplayLink *)sender
 {
     Q_UNUSED(sender);
-    m_avfDisplayLink->displayLinkEvent();
+    m_avfDisplayLink->displayLinkEvent(nullptr);
 }
 
 @end
+#else
+static CVReturn CVDisplayLinkCallback([[maybe_unused]] CVDisplayLinkRef displayLink,
+                                      [[maybe_unused]] const CVTimeStamp *inNow,
+                                      const CVTimeStamp *inOutputTime,
+                                      [[maybe_unused]] CVOptionFlags flagsIn,
+                                      [[maybe_unused]] CVOptionFlags *flagsOut,
+                                      void *displayLinkContext)
+{
+    AVFDisplayLink *link = (AVFDisplayLink *)displayLinkContext;
 
-#ifdef QT_NAMESPACE
-using DisplayLinkObserver = QT_MANGLE_NAMESPACE(DisplayLinkObserver);
+    link->displayLinkEvent(inOutputTime);
+    return kCVReturnSuccess;
+}
 #endif
 
 AVFDisplayLink::AVFDisplayLink(QObject *parent)
     : QObject(parent)
 {
 #if defined(QT_PLATFORM_UIKIT)
-    m_observer = [[DisplayLinkObserver alloc] initWithAVFDisplayLink:this];
-    CADisplayLink *dl = [CADisplayLink displayLinkWithTarget:m_observer
-                                                    selector:@selector(displayLinkNotification:)];
-    [m_observer setDisplayLink:dl];
+    m_displayLink = [[DisplayLinkObserver alloc] initWithAVFDisplayLink:this];
 #else
-    if (@available(macOS 15.0, *)) {
-        m_observer = [[DisplayLinkObserver alloc] initWithAVFDisplayLink:this];
-        CADisplayLink *_Nonnull dl =
-                [NSScreen.mainScreen displayLinkWithTarget:m_observer
-                                                  selector:@selector(displayLinkNotification:)];
-        [m_observer setDisplayLink:dl];
-        return;
-    }
-    if (!m_observer) {
-        QT_WARNING_PUSH
-        QT_WARNING_DISABLE_DEPRECATED
-        CVDisplayLinkCreateWithCGDisplay(kCGDirectMainDisplay, &m_cvDisplayLink);
-        if (m_cvDisplayLink) {
-            CVDisplayLinkSetCurrentCGDisplay(m_cvDisplayLink, kCGDirectMainDisplay);
-            CVDisplayLinkSetOutputCallback(m_cvDisplayLink,
-                                           [](CVDisplayLinkRef, const CVTimeStamp *,
-                                              const CVTimeStamp *, CVOptionFlags, CVOptionFlags *,
-                                              void *displayLinkContext) -> CVReturn {
-                static_cast<AVFDisplayLink *>(displayLinkContext)->displayLinkEvent();
-                return kCVReturnSuccess;
-            },
-                                           this);
-        }
-        QT_WARNING_POP
+    // create display link for the main display
+    CVDisplayLinkCreateWithCGDisplay(kCGDirectMainDisplay, &m_displayLink);
+    if (m_displayLink) {
+        // set the current display of a display link.
+        CVDisplayLinkSetCurrentCGDisplay(m_displayLink, kCGDirectMainDisplay);
+
+        // set the renderer output callback function
+        CVDisplayLinkSetOutputCallback(m_displayLink, &CVDisplayLinkCallback, this);
     }
 #endif
 }
@@ -123,31 +104,20 @@ AVFDisplayLink::~AVFDisplayLink()
     qDebug() << Q_FUNC_INFO;
 #endif
 
-    stop();
-
-    if (m_observer) {
-        [m_observer release];
-        m_observer = nil;
-    }
-
-#if !defined(QT_PLATFORM_UIKIT)
-    if (m_cvDisplayLink) {
-        QT_WARNING_PUSH
-        QT_WARNING_DISABLE_DEPRECATED
-        CVDisplayLinkRelease(m_cvDisplayLink);
-        QT_WARNING_POP
-        m_cvDisplayLink = nullptr;
-    }
+    if (m_displayLink) {
+        stop();
+#if defined(QT_PLATFORM_UIKIT)
+        [m_displayLink release];
+#else
+        CVDisplayLinkRelease(m_displayLink);
 #endif
+        m_displayLink = nullptr;
+    }
 }
 
 bool AVFDisplayLink::isValid() const
 {
-#if !defined(QT_PLATFORM_UIKIT)
-    return m_observer || m_cvDisplayLink != nullptr;
-#else
-    return m_observer;
-#endif
+    return m_displayLink != nullptr;
 }
 
 bool AVFDisplayLink::isActive() const
@@ -157,16 +127,11 @@ bool AVFDisplayLink::isActive() const
 
 void AVFDisplayLink::start()
 {
-    if (!m_isActive) {
-        if (m_observer)
-            [m_observer start];
-#if !defined(QT_PLATFORM_UIKIT)
-        else if (m_cvDisplayLink) {
-            QT_WARNING_PUSH
-            QT_WARNING_DISABLE_DEPRECATED
-            CVDisplayLinkStart(m_cvDisplayLink);
-            QT_WARNING_POP
-        }
+    if (m_displayLink && !m_isActive) {
+#if defined(QT_PLATFORM_UIKIT)
+        [m_displayLink start];
+#else
+        CVDisplayLinkStart(m_displayLink);
 #endif
         m_isActive = true;
     }
@@ -174,25 +139,38 @@ void AVFDisplayLink::start()
 
 void AVFDisplayLink::stop()
 {
-    if (m_isActive) {
-        if (m_observer)
-            [m_observer stop];
-#if !defined(QT_PLATFORM_UIKIT)
-        else if (m_cvDisplayLink) {
-            QT_WARNING_PUSH
-            QT_WARNING_DISABLE_DEPRECATED
-            CVDisplayLinkStop(m_cvDisplayLink);
-            QT_WARNING_POP
-        }
+    if (m_displayLink && m_isActive) {
+#if defined(QT_PLATFORM_UIKIT)
+        [m_displayLink stop];
+#else
+        CVDisplayLinkStop(m_displayLink);
 #endif
-        m_framePending = false;
         m_isActive = false;
+
+        // cancel pending events
+        std::lock_guard guard{ m_displayLinkMutex };
+        m_frameTimeStamp = std::nullopt;
     }
 }
 
-void AVFDisplayLink::displayLinkEvent()
+void AVFDisplayLink::displayLinkEvent(const CVTimeStamp *ts)
 {
-    if (!m_framePending.exchange(true))
+    // This function is called from a
+    // thread != gui thread. So we post the event.
+    // But we need to make sure that we don't post faster
+    // than the event loop can eat:
+    std::unique_lock guard{ m_displayLinkMutex };
+
+    bool pending = m_frameTimeStamp.has_value();
+#if defined(QT_PLATFORM_UIKIT)
+    Q_UNUSED(ts);
+    m_frameTimeStamp = CVTimeStamp{};
+#else
+    m_frameTimeStamp = *ts;
+#endif
+    guard.unlock();
+
+    if (!pending)
         qApp->postEvent(this, new QEvent(QEvent::User), Qt::HighEventPriority);
 }
 
@@ -200,10 +178,15 @@ bool AVFDisplayLink::event(QEvent *event)
 {
     switch (event->type()){
     case QEvent::User: {
-        if (!m_framePending.exchange(false))
+        std::unique_lock guard{ m_displayLinkMutex };
+        if (!m_frameTimeStamp)
             return false;
 
-        Q_EMIT tick();
+        CVTimeStamp ts = *m_frameTimeStamp;
+        m_frameTimeStamp = std::nullopt;
+        guard.unlock();
+
+        Q_EMIT tick(ts);
 
         return false;
     }

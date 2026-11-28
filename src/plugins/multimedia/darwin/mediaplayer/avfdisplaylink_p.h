@@ -15,16 +15,22 @@
 // We mean it.
 //
 
+#include <QtCore/qmutex.h>
 #include <QtCore/qobject.h>
 
-#include <atomic>
+#if defined(QT_PLATFORM_UIKIT)
+#include <CoreVideo/CVBase.h>
 
-#import <QuartzCore/CADisplayLink.h>
-#if !defined(QT_PLATFORM_UIKIT)
+@interface DisplayLinkObserver : NSObject
+- (void)start;
+- (void)stop;
+- (void)displayLinkNotification:(CADisplayLink *)sender;
+@end
+#else
 #include <QuartzCore/CVDisplayLink.h>
 #endif
 
-@class QT_MANGLE_NAMESPACE(DisplayLinkObserver);
+#include <optional>
 
 QT_BEGIN_NAMESPACE
 
@@ -42,21 +48,23 @@ public Q_SLOTS:
     void stop();
 
 Q_SIGNALS:
-    void tick();
+    void tick(const CVTimeStamp &ts);
 
 public:
-    void displayLinkEvent();
+    void displayLinkEvent(const CVTimeStamp *);
 
 protected:
     bool event(QEvent *) override;
 
 private:
-    QT_MANGLE_NAMESPACE(DisplayLinkObserver) *m_observer = {};
-#if !defined(QT_PLATFORM_UIKIT)
-    CVDisplayLinkRef m_cvDisplayLink{};
+#if defined(QT_PLATFORM_UIKIT)
+    DisplayLinkObserver *m_displayLink{};
+#else
+    CVDisplayLinkRef m_displayLink{};
 #endif
+    QMutex m_displayLinkMutex;
     bool m_isActive{};
-    std::atomic<bool> m_framePending{false};
+    std::optional<CVTimeStamp> m_frameTimeStamp; // GUARDED_BY(m_displayLinkMutex)
 };
 
 QT_END_NAMESPACE
